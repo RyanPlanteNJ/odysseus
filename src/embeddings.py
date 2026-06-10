@@ -195,8 +195,8 @@ def _load_persisted_endpoint() -> dict:
             data = json.loads(open(endpoint_file, encoding="utf-8").read())
             if data.get("url"):
                 return data
-    except Exception:
-        pass
+    except (OSError, json.JSONDecodeError, ValueError) as e:
+        logger.warning("Failed to load embedding endpoint config: %s", e)
     return {}
 
 

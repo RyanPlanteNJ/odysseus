@@ -106,11 +106,11 @@ def _probe_lmstudio_models(url: str) -> Optional[list]:
     probe_url = f"{parsed.scheme or 'http'}://{authority}/api/v1/models"
     try:
         r = httpx.get(probe_url, timeout=1.0)
-    except Exception:
+    except (httpx.HTTPError, OSError):
         return None
     try:
         data = r.json() if r.is_success else {}
-    except Exception:
+    except (ValueError, json.JSONDecodeError):
         data = {}
     models = data.get("models")
     valid = (
@@ -154,7 +154,8 @@ def model_supports_vision(model_name: str, endpoint_url: str = "") -> bool:
     if endpoint_url:
         try:
             advertised = lmstudio_supports_vision(endpoint_url, model_name or "")
-        except Exception:
+        except (httpx.HTTPError, OSError, ValueError) as e:
+            logger.debug("LM Studio vision probe failed: %s", e)
             advertised = None
         if advertised is not None:
             return advertised

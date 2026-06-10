@@ -200,8 +200,8 @@ class ChatHandler:
                                     _m = meta_by_id.get(att_id)
                                     if _m is not None:
                                         _m["vision"] = _vtext
-                            except Exception:
-                                pass
+                            except OSError as e:
+                                logger.debug("Failed to read vision cache %s: %s", _vcache, e)
                     else:
                         # Main model is text-only — use VL model for description.
                         # Prefer the cached/user-edited text in UPLOAD_DIR/.vision/{id}.txt
@@ -216,7 +216,8 @@ class ChatHandler:
                                     cached_desc = _vf.read().strip()
                                 if cached_desc and not cached_desc.startswith("["):
                                     vl_desc = cached_desc
-                            except Exception:
+                            except OSError as e:
+                                logger.debug("Failed to read cached VL description %s: %s", _vcache, e)
                                 vl_desc = None
                         if not vl_desc:
                             vl_result = analyze_image_with_vl_result(file_info["path"])
@@ -227,8 +228,8 @@ class ChatHandler:
                                     os.makedirs(os.path.join(UPLOAD_DIR, ".vision"), exist_ok=True)
                                     with open(_vcache, "w", encoding="utf-8") as _vf:
                                         _vf.write(vl_desc)
-                                except Exception:
-                                    pass
+                                except OSError as e:
+                                    logger.debug("Failed to cache VL description to %s: %s", _vcache, e)
                         enhanced_message = f"{enhanced_message}\n\n[Image: {file_info['name']}]\n{vl_desc}"
                         # Surface the description to the client live so it renders as a
                         # collapsible "image description" on the user bubble (not just

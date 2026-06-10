@@ -26,7 +26,7 @@ def _is_local_endpoint(url: str) -> bool:
     try:
         host = urlparse(url).hostname or ""
         return host in _LOCAL_HOSTS or host.startswith(_PRIVATE_PREFIXES)
-    except Exception:
+    except (ValueError, AttributeError):
         return False
 
 # ---------------------------------------------------------------------------
@@ -220,7 +220,7 @@ def _query_context_length(endpoint_url: str, model: str) -> int:
                     if n_ctx and isinstance(n_ctx, int) and n_ctx > 0:
                         logger.info(f"llama.cpp /slots reports n_ctx={n_ctx} for {model}")
                         return n_ctx
-        except Exception:
+        except (httpx.HTTPError, ValueError, KeyError, OSError):
             pass
 
     models_url = endpoint_url.replace("/chat/completions", "/models")

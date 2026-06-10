@@ -65,7 +65,8 @@ def _resolve_hostname_ips(hostname: str) -> list:
     import socket
     try:
         infos = socket.getaddrinfo(hostname, None)
-    except Exception:
+    except (socket.gaierror, OSError) as e:
+        logger.debug("DNS resolution failed for webhook hostname %s: %s", hostname, e)
         return []
     out = []
     for info in infos:
@@ -237,6 +238,7 @@ class WebhookManager:
                 })
                 db.commit()
             except Exception:
+                logger.debug("Failed to persist webhook error state for %s", webhook_id, exc_info=True)
                 db.rollback()
         finally:
             db.close()

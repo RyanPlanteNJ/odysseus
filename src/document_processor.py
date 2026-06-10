@@ -43,7 +43,8 @@ def _process_text_file(path: str) -> str:
     try:
         from src.personal_docs import read_text_file
         content = read_text_file(path)
-    except Exception:
+    except (ImportError, OSError) as e:
+        logger.debug("read_text_file fallback for %s: %s", path, e)
         try:
             with open(path, "rb") as f:
                 raw_data = f.read()
@@ -123,7 +124,8 @@ def _process_pdf(path: str) -> str:
             # For pages with images but little text, try VL model
             try:
                 images = list(page.images)
-            except Exception:
+            except Exception as e:
+                logger.debug("Failed to extract images from PDF page %d: %s", page_num, e)
                 images = []
             if images and len(page_text) < 50:
                 for img_index, img in enumerate(images[:3]):  # cap at 3 images per page
@@ -250,6 +252,7 @@ def _load_vl_settings() -> dict:
         from src.settings import load_settings
         return load_settings()
     except Exception:
+        logger.debug("Failed to load VL settings, using defaults", exc_info=True)
         return {}
 
 
@@ -317,6 +320,7 @@ def analyze_image_with_vl_result(image_path: str) -> dict:
             from src.endpoint_resolver import resolve_vision_fallback_candidates
             _vl_candidates = [(url, model_id, headers)] + resolve_vision_fallback_candidates()
         except Exception:
+            logger.debug("Failed to load vision fallback candidates", exc_info=True)
             _vl_candidates = [(url, model_id, headers)]
 
         last_err = None
@@ -434,7 +438,8 @@ def build_user_content(
                         # (form path) or the doc body (plain path).
                         try:
                             pdf_body_text = strip_pdf_content_marker(_process_pdf(path))
-                        except Exception:
+                        except Exception as e:
+                            logger.warning("PDF text extraction failed for %s: %s", path, e)
                             pdf_body_text = None
 
                         is_form = False

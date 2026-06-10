@@ -160,7 +160,7 @@ def _is_ollama_native_url(url: str) -> bool:
     """Return True for native Ollama API URLs, including Ollama Cloud."""
     try:
         parsed = urlparse(url or "")
-    except Exception:
+    except (ValueError, AttributeError):
         return False
     host = parsed.hostname or ""
     path = (parsed.path or "").rstrip("/")
@@ -290,7 +290,7 @@ def _host_match(url: str, *domains: str) -> bool:
         # rstrip(".") so a fully-qualified host with a trailing dot
         # ("api.anthropic.com.") still matches "anthropic.com".
         host = (urlparse(url).hostname or "").lower().rstrip(".")
-    except Exception:
+    except (ValueError, AttributeError):
         return False
     if not host:
         return False
@@ -345,7 +345,7 @@ def _provider_label(url: str) -> str:
     if _is_ollama_native_url(url): return "Ollama"
     try:
         host = (urlparse(url).hostname or "").lower()
-    except Exception:
+    except (ValueError, AttributeError):
         return "provider"
     if host in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}:
         return "local endpoint"
@@ -361,7 +361,7 @@ def _format_upstream_error(status: int, body: bytes | str, url: str) -> str:
     if isinstance(body, bytes):
         try:
             body = body.decode("utf-8", errors="replace")
-        except Exception:
+        except (UnicodeDecodeError, AttributeError):
             body = str(body)
     provider = _provider_label(url)
     # Try to pull a message out of the body
@@ -374,7 +374,7 @@ def _format_upstream_error(status: int, body: bytes | str, url: str) -> str:
                 detail = (err.get("message") or err.get("detail") or "").strip()
             elif isinstance(err, str):
                 detail = err.strip()
-    except Exception:
+    except (json.JSONDecodeError, ValueError):
         detail = (body or "").strip()[:240]
 
     if status in (401, 403):
@@ -767,14 +767,15 @@ def list_model_ids(base_chat_url: str, timeout: int = LLMConfig.DEFAULT_TIMEOUT,
                 if m.get("name") or m.get("model")
             ]
         return model_ids
-    except Exception:
+    except (httpx.HTTPError, ValueError, KeyError) as e:
+        logger.debug("list_model_ids primary probe failed for %s: %s", base_chat_url, e)
         try:
             if ":11434" in base_chat_url or "ollama" in base_chat_url.lower():
                 root = base_chat_url.replace("/v1/chat/completions", "").replace("/chat/completions", "").rstrip("/")
                 r = httpx.get(root + "/api/tags", timeout=timeout)
                 r.raise_for_status()
                 return [m.get("name") or m.get("model") for m in (r.json().get("models") or []) if m.get("name") or m.get("model")]
-        except Exception:
+        except (httpx.HTTPError, ValueError, KeyError):
             pass
         return []
 
@@ -803,7 +804,8 @@ def llm_call(url: str, model: str, messages: List[Dict], temperature: float = LL
     if isinstance(headers, str):
         try:
             headers = json.loads(headers)
-        except Exception:
+        except (json.JSONDecodeError, ValueError):
+            logger.debug("Failed to parse headers JSON string, ignoring")
             headers = None
     if isinstance(headers, dict):
         h.update(headers)
@@ -1462,7 +1464,7 @@ def _summarize_stream_error(err_chunk: Optional[str]) -> str:
                 status = j.get("status")
                 msg = (f"HTTP {status}: " if status else "") + str(txt)
                 return msg[:200].strip() or "primary model failed"
-    except Exception:
+    except (json.JSONDecodeError, ValueError, KeyError):
         pass
     return "primary model failed"
 

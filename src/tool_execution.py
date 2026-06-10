@@ -105,7 +105,7 @@ def _tool_path_roots() -> list[str]:
         if isinstance(extra, list):
             roots.extend(str(r) for r in extra if r)
     except Exception:
-        pass
+        logging.getLogger(__name__).debug("Could not load tool_path_extra_roots setting", exc_info=True)
 
     # Deduplicate; resolve symlinks so containment is unambiguous.
     seen: set[str] = set()

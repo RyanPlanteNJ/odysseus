@@ -252,7 +252,7 @@ def get_user_setting(key: str, owner: str = "", default: Any = None) -> Any:
             if key in prefs and prefs[key] not in (None, ""):
                 return prefs[key]
         except Exception:
-            pass
+            logger.debug("Failed to load per-user setting %s for owner %s", key, owner, exc_info=True)
     return get_setting(key, default)
 
 

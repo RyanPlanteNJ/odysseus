@@ -210,12 +210,13 @@ class ToolIndex:
             if existing and existing["ids"]:
                 self._collection.delete(ids=existing["ids"])
         except Exception:
-            pass
+            logger.warning("Failed to remove old MCP entries from tool index", exc_info=True)
 
         # Get current MCP tools
         try:
             all_tools = mcp_mgr.get_tool_descriptions_for_prompt(disabled_map or {})
         except Exception:
+            logger.warning("Failed to get MCP tool descriptions", exc_info=True)
             all_tools = ""
 
         if not all_tools:

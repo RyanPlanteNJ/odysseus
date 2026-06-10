@@ -194,7 +194,7 @@ def _resolve_task_timezone(db, task) -> str | None:
         if cm and cm.timezone:
             return cm.timezone
     except Exception:
-        pass
+        logger.debug("Failed to resolve timezone for task crew_member_id=%s", task.crew_member_id, exc_info=True)
     return None
 
 
@@ -560,6 +560,7 @@ class TaskScheduler:
                     owners.add(r[0])
             return sorted(owners)
         except Exception:
+            logger.warning("Failed to query active owners from DB", exc_info=True)
             return []
         finally:
             db.close()
@@ -589,7 +590,7 @@ class TaskScheduler:
                 finally:
                     _db.close()
             except Exception:
-                pass
+                logger.debug("Failed to compute next task sleep interval", exc_info=True)
             await asyncio.sleep(sleep_for)
 
     async def _check_due_tasks(self):
@@ -1428,6 +1429,7 @@ class TaskScheduler:
             try:
                 crew = db.query(CrewMember).filter(CrewMember.id == task.crew_member_id).first()
             except Exception:
+                logger.debug("Failed to load CrewMember for task %s", getattr(task, 'id', '?'), exc_info=True)
                 crew = None
         if (not endpoint_url or not model_name) and crew:
             endpoint_url = endpoint_url or crew.endpoint_url
@@ -1438,7 +1440,7 @@ class TaskScheduler:
                 endpoint_url = endpoint_url or resolved_url
                 model_name = model_name or resolved_model
             except Exception:
-                pass
+                logger.warning("Failed to resolve default endpoint/model for task %s", getattr(task, 'id', '?'), exc_info=True)
 
         session_id = task.session_id
         if not session_id:

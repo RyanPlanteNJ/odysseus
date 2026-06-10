@@ -42,7 +42,8 @@ def _endpoint_cached_models(ep) -> list:
         return []
     try:
         models = json.loads(raw) if isinstance(raw, str) else raw
-    except Exception:
+    except (json.JSONDecodeError, ValueError) as e:
+        logger.debug("Failed to parse cached_models JSON: %s", e)
         return []
     return models if isinstance(models, list) else []
 
@@ -54,7 +55,8 @@ def _endpoint_hidden_models(ep) -> set:
         return set()
     try:
         hidden = json.loads(raw) if isinstance(raw, str) else raw
-    except Exception:
+    except (json.JSONDecodeError, ValueError) as e:
+        logger.debug("Failed to parse hidden_models JSON: %s", e)
         return set()
     return set(hidden) if isinstance(hidden, list) else set()
 
@@ -225,6 +227,7 @@ def resolve_endpoint(
         from src.settings import get_user_setting, load_settings
         settings = load_settings()
     except Exception:
+        logger.warning("Failed to load settings for endpoint resolution", exc_info=True)
         return fallback_url, fallback_model, fallback_headers
 
     owner_str = owner or ""
@@ -355,7 +358,7 @@ def resolve_utility_fallback_candidates(owner: Optional[str] = None) -> list:
         if not utility_ep:
             return _resolve_fallback_candidates("default_model_fallbacks", owner=owner)
     except Exception:
-        pass
+        logger.debug("Failed to resolve utility fallback candidates", exc_info=True)
     return _resolve_fallback_candidates("utility_model_fallbacks", owner=owner)
 
 
@@ -371,6 +374,7 @@ def _resolve_fallback_candidates(setting_key: str, owner: Optional[str] = None) 
         settings = load_settings()
         chain = get_user_setting(setting_key, owner or "", settings.get(setting_key) or []) or []
     except Exception:
+        logger.debug("Failed to load fallback chain for %s", setting_key, exc_info=True)
         return out
     for entry in chain:
         if not isinstance(entry, dict):

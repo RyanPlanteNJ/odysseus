@@ -190,8 +190,8 @@ class ResearchHandler:
                 _match = _re.search(r'\{[\s\S]*\}', _clean)
                 if _match:
                     parsed = _json.loads(_match.group())
-            except Exception:
-                pass
+            except (json.JSONDecodeError, ValueError, AttributeError) as e:
+                logger.debug("Failed to parse research plan response as JSON: %s", e)
 
             return {
                 "sub_questions": parsed.get("sub_questions", []) if parsed else [],
@@ -380,8 +380,8 @@ class ResearchHandler:
                     "query": data.get("query", ""),
                     "started_at": data.get("started_at", 0),
                 }
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError, ValueError) as e:
+                logger.debug("Failed to read research status for %s: %s", session_id, e)
         return None
 
     def cancel_research(self, session_id: str) -> bool:
@@ -414,8 +414,8 @@ class ResearchHandler:
                 if data.get("consumed"):
                     return None
                 return data.get("result")
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError, ValueError) as e:
+                logger.debug("Failed to read research result for %s: %s", session_id, e)
         return None
 
     def get_sources(self, session_id: str) -> Optional[list]:
@@ -434,8 +434,8 @@ class ResearchHandler:
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 return data.get("sources")
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError, ValueError) as e:
+                logger.debug("Failed to read research sources for %s: %s", session_id, e)
         return None
 
     def get_raw_findings(self, session_id: str) -> Optional[list]:
@@ -507,10 +507,10 @@ class ResearchHandler:
                         completed = data.get("completed_at", 0)
                         if started and completed and completed > started:
                             durations.append(completed - started)
-                except Exception:
+                except (OSError, json.JSONDecodeError, ValueError, KeyError):
                     continue
-        except Exception:
-            pass
+        except OSError as e:
+            logger.debug("Failed to scan research data directory: %s", e)
         if durations:
             return sum(durations) / len(durations)
         return None
@@ -527,8 +527,8 @@ class ResearchHandler:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 data["consumed"] = True
                 path.write_text(json.dumps(data), encoding="utf-8")
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError, ValueError) as e:
+                logger.warning("Failed to mark research %s as consumed: %s", session_id, e)
 
     def _save_result(self, session_id: str, entry: dict):
         """Persist completed research result to disk."""
@@ -573,8 +573,8 @@ class ResearchHandler:
         if path.exists():
             try:
                 return json.loads(path.read_text(encoding="utf-8"))
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError, ValueError) as e:
+                logger.debug("Failed to load research JSON for %s: %s", session_id, e)
         return None
 
     def get_report_html(self, session_id: str) -> Optional[str]:

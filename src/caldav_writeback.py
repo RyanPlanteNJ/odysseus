@@ -82,7 +82,8 @@ def find_remote_calendar(calendars, local_cal_id: str):
         try:
             if _stable_cal_id(str(cal.url)) == local_cal_id:
                 return cal
-        except Exception:
+        except Exception as e:
+            logger.debug("Error matching calendar URL: %s", e)
             continue
     return None
 
@@ -103,7 +104,8 @@ def push_event(calendars, local_cal_id: str, ev: dict, *, delete: bool = False) 
 
     try:
         existing = remote.event_by_uid(uid)
-    except Exception:
+    except Exception as e:
+        logger.debug("CalDAV event_by_uid lookup failed for uid=%s: %s", uid, e)
         existing = None
 
     if delete:
@@ -129,10 +131,12 @@ def _discover_calendars(client):
         return client.principal().calendars()
     except (AuthorizationError, NotFoundError):
         raise
-    except Exception:
+    except Exception as e:
+        logger.debug("CalDAV calendar discovery failed, trying URL fallback: %s", e)
         try:
             return [client.calendar(url=str(client.url))]
-        except Exception:
+        except Exception as e2:
+            logger.warning("CalDAV calendar URL fallback also failed: %s", e2)
             return []
 
 

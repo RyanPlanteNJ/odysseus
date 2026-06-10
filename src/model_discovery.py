@@ -117,8 +117,8 @@ class ModelDiscovery:
                     _append_host(out, parsed.hostname or "")
                     if parsed.port:
                         self._extra_ports.add(parsed.port)
-                except Exception:
-                    pass
+                except (ValueError, AttributeError) as e:
+                    logger.debug("Failed to parse LLM host URL %s: %s", env_name, e)
 
         # Manual override takes priority
         extra = os.getenv("LLM_HOSTS", "").strip()
@@ -158,7 +158,7 @@ class ModelDiscovery:
                         and isinstance(models[0], dict)
                         and "key" in models[0] and "architecture" in models[0]):
                     return "lmstudio"
-        except Exception:
+        except (httpx.HTTPError, ValueError, KeyError):
             pass
         return None
 
@@ -180,7 +180,7 @@ class ModelDiscovery:
                     "models_display": [i.lstrip("/") for i in ids],
                     "provider": self._fingerprint_provider(host, port),
                 }
-        except Exception:
+        except (httpx.HTTPError, ValueError, KeyError):
             pass
         return None
 
