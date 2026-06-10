@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import secrets
 import uuid
 from datetime import datetime
@@ -13,6 +14,15 @@ from pydantic import BaseModel
 from core.database import SessionLocal, ScheduledTask, TaskRun
 from src.auth_helpers import get_current_user
 from src.task_scheduler import compute_next_run, HOUSEKEEPING_DEFAULTS
+
+_SAFE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _quote_ident(name: str) -> str:
+    """Quote a SQL identifier after validating it contains only safe characters."""
+    if not _SAFE_IDENT_RE.match(name):
+        raise ValueError(f"Unsafe SQL identifier: {name!r}")
+    return f'"{name}"'
 from routes.prefs_routes import _load_for_user, _save_for_user
 
 logger = logging.getLogger(__name__)
@@ -463,6 +473,7 @@ def setup_task_routes(task_scheduler) -> APIRouter:
         try:
             for table in tables:
                 try:
+                    safe_table = _quote_ident(table)
                     if table == "email_tags" and user:
                         before = conn.execute(
                             "SELECT COUNT(*) FROM email_tags WHERE owner = ? OR owner = ''",
@@ -470,8 +481,8 @@ def setup_task_routes(task_scheduler) -> APIRouter:
                         ).fetchone()[0]
                         conn.execute("DELETE FROM email_tags WHERE owner = ? OR owner = ''", (user,))
                     else:
-                        before = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-                        conn.execute(f"DELETE FROM {table}")
+                        before = conn.execute(f"SELECT COUNT(*) FROM {safe_table}").fetchone()[0]
+                        conn.execute(f"DELETE FROM {safe_table}")
                     cleared[table] = int(before or 0)
                 except sqlite3.OperationalError:
                     cleared[table] = 0

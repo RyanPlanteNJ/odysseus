@@ -16,9 +16,21 @@ Usage:
 
 import sqlite3
 import os
+import re
 from datetime import datetime
 from sqlalchemy import create_engine, inspect, text
 from database import DATABASE_URL, SessionLocal, Base
+
+# Only allow safe SQL identifiers (alphanumerics + underscores) to prevent injection.
+_SAFE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _quote_ident(name: str) -> str:
+    """Quote a SQL identifier after validating it contains only safe characters."""
+    if not _SAFE_IDENT_RE.match(name):
+        raise ValueError(f"Unsafe SQL identifier: {name!r}")
+    return f'"{name}"'
+
 
 def check_column_exists(engine, table_name, column_name):
     """Check if a column exists in a table."""
@@ -31,41 +43,48 @@ def add_column_sqlite(db_path, table_name, column_name, column_type, default_val
     Add a column to a SQLite table by creating a new table, copying data, and renaming.
     This is necessary because SQLite has limited ALTER TABLE support.
     """
+    # Validate all identifiers before interpolating into SQL
+    safe_table = _quote_ident(table_name)
+    safe_column = _quote_ident(column_name)
+    if not _SAFE_IDENT_RE.match(column_type.split()[0]):
+        raise ValueError(f"Unsafe column type: {column_type!r}")
+
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
     
     # Get current table info
-    cursor.execute(f"PRAGMA table_info({table_name})")
+    cursor.execute(f"PRAGMA table_info({safe_table})")
     columns = cursor.fetchall()
     column_names = [col[1] for col in columns]
     
     # Create new table with additional column
     new_table_name = f"{table_name}_new"
+    safe_new_table = _quote_ident(new_table_name)
     
     # Build new column list
     new_columns = []
     for col in columns:
-        new_columns.append(f"{col[1]} {col[2]}")
+        new_columns.append(f"{_quote_ident(col[1])} {col[2]}")
     
     # Add the new column
-    new_column_def = f"{column_name} {column_type}"
+    new_column_def = f"{safe_column} {column_type}"
     if default_value is not None:
         new_column_def += f" DEFAULT {default_value}"
     new_columns.append(new_column_def)
     
     # Create new table
     columns_sql = ", ".join(new_columns)
-    create_sql = f"CREATE TABLE {new_table_name} ({columns_sql})"
+    create_sql = f"CREATE TABLE {safe_new_table} ({columns_sql})"
     cursor.execute(create_sql)
     
     # Copy data from old table to new table
-    column_names_str = ", ".join(column_names)
-    insert_sql = f"INSERT INTO {new_table_name} ({column_names_str}) SELECT {column_names_str} FROM {table_name}"
+    column_names_str = ", ".join(_quote_ident(c) for c in column_names)
+    insert_sql = f"INSERT INTO {safe_new_table} ({column_names_str}) SELECT {column_names_str} FROM {safe_table}"
     cursor.execute(insert_sql)
     
     # Drop old table and rename new table
-    cursor.execute(f"DROP TABLE {table_name}")
-    cursor.execute(f"ALTER TABLE {new_table_name} RENAME TO {table_name}")
+    cursor.execute(f"DROP TABLE {safe_table}")
+    cursor.execute(f"ALTER TABLE {safe_new_table} RENAME TO {safe_table}")
     
     conn.commit()
     conn.close()

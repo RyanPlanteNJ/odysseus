@@ -1,4 +1,5 @@
 import os
+import re
 import logging
 import sqlite3
 from datetime import datetime
@@ -9,6 +10,17 @@ from sqlalchemy.ext.declarative import declarative_base, declared_attr
 from sqlalchemy.orm import relationship, sessionmaker, backref
 
 logger = logging.getLogger(__name__)
+
+# Identifier validation for dynamic SQL — prevents SQL injection when table/column
+# names are interpolated. Only allows alphanumerics and underscores.
+_SAFE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _quote_ident(name: str) -> str:
+    """Quote a SQL identifier after validating it contains only safe characters."""
+    if not _SAFE_IDENT_RE.match(name):
+        raise ValueError(f"Unsafe SQL identifier: {name!r}")
+    return f'"{name}"'
 
 # Create base class for declarative models
 Base = declarative_base()
@@ -963,13 +975,15 @@ def _migrate_add_owner_to_table(table_name: str, index_name: str):
     db_path = DATABASE_URL.replace("sqlite:///", "")
     if not os.path.exists(db_path):
         return
+    safe_table = _quote_ident(table_name)
+    safe_index = _quote_ident(index_name)
     try:
         conn = sqlite3.connect(db_path)
-        cursor = conn.execute(f"PRAGMA table_info({table_name})")
+        cursor = conn.execute(f"PRAGMA table_info({safe_table})")
         columns = [row[1] for row in cursor.fetchall()]
         if "owner" not in columns:
-            conn.execute(f"ALTER TABLE {table_name} ADD COLUMN owner TEXT")
-            conn.execute(f"CREATE INDEX IF NOT EXISTS {index_name} ON {table_name}(owner)")
+            conn.execute(f"ALTER TABLE {safe_table} ADD COLUMN owner TEXT")
+            conn.execute(f"CREATE INDEX IF NOT EXISTS {safe_index} ON {safe_table}(owner)")
             conn.commit()
             logging.getLogger(__name__).info(f"Migrated: added 'owner' column to {table_name}")
         conn.close()
@@ -1066,10 +1080,11 @@ def _migrate_assign_legacy_owner():
         ]
         for table in tables:
             try:
-                cursor = conn.execute(f"PRAGMA table_info({table})")
+                safe_table = _quote_ident(table)
+                cursor = conn.execute(f"PRAGMA table_info({safe_table})")
                 columns = [row[1] for row in cursor.fetchall()]
                 if "owner" in columns:
-                    res = conn.execute(f"UPDATE {table} SET owner = ? WHERE owner IS NULL", (admin_user,))
+                    res = conn.execute(f"UPDATE {safe_table} SET owner = ? WHERE owner IS NULL", (admin_user,))
                     if res.rowcount > 0:
                         logger.info(f"Assigned {res.rowcount} legacy rows in {table} to '{admin_user}'")
             except Exception as e:
@@ -1166,7 +1181,7 @@ def _migrate_add_doc_source_email_cols():
             existing = {r[1] for r in conn.execute(text("PRAGMA table_info(documents)"))}
             for col, spec in cols_to_add.items():
                 if col not in existing:
-                    conn.execute(text(f"ALTER TABLE documents ADD COLUMN {col} {spec}"))
+                    conn.execute(text(f"ALTER TABLE documents ADD COLUMN {_quote_ident(col)} {spec}"))
                     logging.getLogger(__name__).info(f"Added {col} column to documents")
             # Index for lookup-by-message-id (the "find existing draft" path)
             conn.execute(text(
@@ -1193,7 +1208,7 @@ def _migrate_add_task_automation_columns():
             col_names = [r[1] for r in cols_info]
             for col_name, col_def in new_cols.items():
                 if col_name not in col_names:
-                    conn.execute(text(f"ALTER TABLE scheduled_tasks ADD COLUMN {col_name} {col_def}"))
+                    conn.execute(text(f"ALTER TABLE scheduled_tasks ADD COLUMN {_quote_ident(col_name)} {col_def}"))
 
             # Check if prompt/schedule/scheduled_time are still NOT NULL — need table rebuild
             notnull_map = {r[1]: r[3] for r in cols_info}
@@ -1286,7 +1301,7 @@ def _migrate_add_task_v2_columns():
             cols = [r[1] for r in conn.execute(text("PRAGMA table_info(scheduled_tasks)"))]
             for col_name, col_def in new_cols.items():
                 if col_name not in cols:
-                    conn.execute(text(f"ALTER TABLE scheduled_tasks ADD COLUMN {col_name} {col_def}"))
+                    conn.execute(text(f"ALTER TABLE scheduled_tasks ADD COLUMN {_quote_ident(col_name)} {col_def}"))
             if "webhook_token" not in cols:
                 conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_scheduled_tasks_webhook ON scheduled_tasks(webhook_token)"))
             conn.commit()
@@ -1630,6 +1645,7 @@ def _migrate_encrypt_signatures():
                 "SELECT id, data_png, svg FROM signatures"
             )).fetchall()
             migrated = 0
+            _allowed_sig_cols = frozenset({"data_png", "svg"})
             for rid, data_png, svg in rows:
                 updates = {}
                 if data_png and not is_encrypted(data_png):
@@ -1637,7 +1653,11 @@ def _migrate_encrypt_signatures():
                 if svg and not is_encrypted(svg):
                     updates["svg"] = encrypt(svg)
                 if updates:
-                    sets = ", ".join(f"{k} = :{k}" for k in updates)
+                    # Validate column names against allow-list before interpolation
+                    for k in updates:
+                        if k not in _allowed_sig_cols:
+                            raise ValueError(f"Unexpected column in signature update: {k!r}")
+                    sets = ", ".join(f"{_quote_ident(k)} = :{k}" for k in updates)
                     conn.execute(text(f"UPDATE signatures SET {sets} WHERE id = :id"), {**updates, "id": rid})
                     migrated += 1
             if migrated:
@@ -1662,6 +1682,7 @@ def _migrate_encrypt_email_passwords():
                 "SELECT id, imap_password, smtp_password FROM email_accounts"
             )).fetchall()
             migrated = 0
+            _allowed_email_cols = frozenset({"imap_password", "smtp_password"})
             for row in rows:
                 rid, imap_pw, smtp_pw = row
                 updates = {}
@@ -1670,7 +1691,11 @@ def _migrate_encrypt_email_passwords():
                 if smtp_pw and not is_encrypted(smtp_pw):
                     updates["smtp_password"] = encrypt(smtp_pw)
                 if updates:
-                    sets = ", ".join(f"{k} = :{k}" for k in updates)
+                    # Validate column names against allow-list before interpolation
+                    for k in updates:
+                        if k not in _allowed_email_cols:
+                            raise ValueError(f"Unexpected column in email update: {k!r}")
+                    sets = ", ".join(f"{_quote_ident(k)} = :{k}" for k in updates)
                     params = {**updates, "id": rid}
                     conn.execute(text(f"UPDATE email_accounts SET {sets} WHERE id = :id"), params)
                     migrated += 1
